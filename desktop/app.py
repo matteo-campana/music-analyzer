@@ -10,6 +10,7 @@ from pathlib import Path
 from core.bootstrap import load_and_build
 from core.models import OperationSummary
 from core.reporting import read_report, write_report
+from core.spotify_service import SpotifyCredentials, SpotifyService
 
 
 DRY_SAGE = "#c9cba3"
@@ -47,6 +48,10 @@ UI_SETTINGS_PATH = Path(".music_analyzer/ui_settings.json")
 class DesktopFacade:
     def __init__(self, config_path: str | None = None):
         self.config, self.organizer, self.plugin_manager = load_and_build(config_path)
+        self.spotify_service = SpotifyService(
+            credentials_file=Path(self.config["spotify_credentials_file"]),
+            spotdl_command=self.config.get("spotdl_command", "spotdl"),
+        )
 
     def scan(self, source_root: Path | None = None):
         source_root = source_root or Path(self.config["source_root"])
@@ -118,6 +123,31 @@ class DesktopFacade:
 
     def get_last_report(self) -> dict | None:
         return read_report(Path(self.config["report_file"]))
+
+    def get_spotify_credentials(self) -> SpotifyCredentials | None:
+        return self.spotify_service.load_credentials()
+
+    def save_spotify_credentials(self, client_id: str, client_secret: str) -> None:
+        is_valid, message = self.spotify_service.validate_credentials(
+            client_id,
+            client_secret,
+        )
+        if not is_valid:
+            raise RuntimeError(message)
+        self.spotify_service.save_credentials(client_id, client_secret)
+
+    def download_from_spotify(
+        self,
+        spotify_url: str,
+        output_root: Path | None = None,
+        audio_format: str = "mp3",
+    ) -> str:
+        destination = output_root or Path(self.config["spotify_download_root"])
+        return self.spotify_service.download(
+            spotify_url=spotify_url,
+            output_root=destination,
+            audio_format=audio_format,
+        )
 
 
 def load_ui_settings() -> dict:
@@ -216,10 +246,40 @@ class QtApp:
             def cancel(self) -> None:
                 self.cancel_event.set()
 
+        class SpotifyDownloadWorker(QObject):
+            completed = pyqtSignal(str)
+            failed = pyqtSignal(str)
+
+            def __init__(
+                self,
+                facade: DesktopFacade,
+                spotify_url: str,
+                output_root: Path,
+                audio_format: str,
+            ):
+                super().__init__()
+                self.facade = facade
+                self.spotify_url = spotify_url
+                self.output_root = output_root
+                self.audio_format = audio_format
+
+            @pyqtSlot()
+            def run(self) -> None:
+                try:
+                    result = self.facade.download_from_spotify(
+                        spotify_url=self.spotify_url,
+                        output_root=self.output_root,
+                        audio_format=self.audio_format,
+                    )
+                    self.completed.emit(result)
+                except Exception as exc:
+                    self.failed.emit(str(exc))
+
         app = QApplication(sys.argv)
         settings = load_ui_settings()
         is_dark_mode = settings.get("theme", "dark") == "dark"
         app.setStyleSheet(DARK_THEME if is_dark_mode else LIGHT_THEME)
+        spotify_credentials = self.facade.get_spotify_credentials()
 
         window = QMainWindow()
         window.setWindowTitle("Music Organizer")
@@ -258,6 +318,48 @@ class QtApp:
         path_layout.addWidget(destination_input, 1, 1)
         path_layout.addWidget(destination_browse_btn, 1, 2)
         path_layout.addWidget(destination_open_btn, 1, 3)
+
+        spotify_id_label = QLabel("Spotify Client ID")
+        spotify_id_input = QLineEdit(
+            spotify_credentials.client_id if spotify_credentials else ""
+        )
+        spotify_secret_label = QLabel("Spotify Client Secret")
+        spotify_secret_input = QLineEdit(
+            spotify_credentials.client_secret if spotify_credentials else ""
+        )
+        spotify_secret_input.setEchoMode(QLineEdit.EchoMode.Password)
+        spotify_login_btn = QPushButton("Spotify Login")
+
+        spotify_url_label = QLabel("Spotify URL")
+        spotify_url_input = QLineEdit()
+        spotify_url_input.setPlaceholderText(
+            "https://open.spotify.com/track/... or album/playlist"
+        )
+        spotify_output_label = QLabel("Spotify Download Folder")
+        spotify_output_input = QLineEdit(
+            settings.get(
+                "spotify_download_root",
+                str(self.facade.config["spotify_download_root"]),
+            )
+        )
+        spotify_output_browse_btn = QPushButton("Browse")
+        spotify_download_btn = QPushButton("Download from Spotify")
+        spotify_format_input = QLineEdit(settings.get("spotify_audio_format", "mp3"))
+        spotify_format_input.setPlaceholderText("Audio format (e.g. mp3)")
+
+        path_layout.addWidget(spotify_id_label, 2, 0)
+        path_layout.addWidget(spotify_id_input, 2, 1)
+        path_layout.addWidget(spotify_secret_label, 3, 0)
+        path_layout.addWidget(spotify_secret_input, 3, 1)
+        path_layout.addWidget(spotify_login_btn, 2, 2, 2, 2)
+        path_layout.addWidget(spotify_url_label, 4, 0)
+        path_layout.addWidget(spotify_url_input, 4, 1, 1, 3)
+        path_layout.addWidget(spotify_output_label, 5, 0)
+        path_layout.addWidget(spotify_output_input, 5, 1)
+        path_layout.addWidget(spotify_output_browse_btn, 5, 2)
+        path_layout.addWidget(spotify_download_btn, 5, 3)
+        path_layout.addWidget(QLabel("Spotify Format"), 6, 0)
+        path_layout.addWidget(spotify_format_input, 6, 1)
         root_layout.addWidget(path_widget)
 
         button_row = QHBoxLayout()
@@ -342,6 +444,8 @@ class QtApp:
 
         worker_thread: QThread | None = None
         worker: OrganizeWorker | None = None
+        spotify_download_thread: QThread | None = None
+        spotify_download_worker: SpotifyDownloadWorker | None = None
 
         def append_log(message: str, level: str = "info") -> None:
             color_map = {
@@ -363,6 +467,8 @@ class QtApp:
                 {
                     "source_root": source_input.text().strip(),
                     "destination_root": destination_input.text().strip(),
+                    "spotify_download_root": spotify_output_input.text().strip(),
+                    "spotify_audio_format": spotify_format_input.text().strip() or "mp3",
                     "theme": "dark" if is_dark_mode else "light",
                 }
             )
@@ -384,6 +490,9 @@ class QtApp:
                 destination_browse_btn,
                 source_open_btn,
                 destination_open_btn,
+                spotify_login_btn,
+                spotify_download_btn,
+                spotify_output_browse_btn,
             ]:
                 control.setEnabled(not is_busy)
             cancel_btn.setEnabled(is_busy)
@@ -419,6 +528,17 @@ class QtApp:
                 "debug",
             )
             persist_ui_settings()
+
+        def pick_spotify_output() -> None:
+            selected = QFileDialog.getExistingDirectory(
+                window,
+                "Select Spotify Download Folder",
+                spotify_output_input.text().strip() or ".",
+            )
+            if selected:
+                spotify_output_input.setText(selected)
+                append_log(f"Spotify download folder set to: {selected}", "debug")
+                persist_ui_settings()
 
         def apply_filter(table: QTableWidget, query: str) -> None:
             needle = query.strip().lower()
@@ -474,6 +594,93 @@ class QtApp:
             set_planned(planned)
             set_preview(preview)
             append_log(f"Scan complete. Found {len(tracks)} track(s).", "info")
+
+        def run_spotify_login() -> None:
+            client_id = spotify_id_input.text().strip()
+            client_secret = spotify_secret_input.text().strip()
+            if not client_id or not client_secret:
+                append_log("Spotify Client ID and secret are required.", "error")
+                return
+
+            try:
+                self.facade.save_spotify_credentials(client_id, client_secret)
+            except Exception as exc:
+                append_log(f"Spotify login failed: {exc}", "error")
+                return
+
+            append_log("Spotify credentials validated and saved.", "info")
+
+        def start_spotify_download_worker(
+            spotify_url: str,
+            output_root: Path,
+            audio_format: str,
+        ) -> None:
+            nonlocal spotify_download_thread, spotify_download_worker
+
+            spotify_download_thread = QThread(window)
+            spotify_download_worker = SpotifyDownloadWorker(
+                self.facade,
+                spotify_url=spotify_url,
+                output_root=output_root,
+                audio_format=audio_format,
+            )
+            spotify_download_worker.moveToThread(spotify_download_thread)
+
+            def on_done(output: str) -> None:
+                nonlocal spotify_download_thread, spotify_download_worker
+                append_log("Spotify download completed.", "info")
+                tail = " | ".join(output.splitlines()[-2:]).strip()
+                if tail:
+                    append_log(tail, "debug")
+                progress_bar.setMaximum(1)
+                progress_bar.setValue(1)
+                progress_bar.setFormat("Spotify download completed")
+                set_busy(False)
+                spotify_download_thread.quit()
+                spotify_download_thread.wait()
+                spotify_download_thread = None
+                spotify_download_worker = None
+
+            def on_fail(message: str) -> None:
+                nonlocal spotify_download_thread, spotify_download_worker
+                append_log(f"Spotify download failed: {message}", "error")
+                progress_bar.setMaximum(1)
+                progress_bar.setValue(0)
+                progress_bar.setFormat("Spotify download failed")
+                set_busy(False)
+                spotify_download_thread.quit()
+                spotify_download_thread.wait()
+                spotify_download_thread = None
+                spotify_download_worker = None
+
+            spotify_download_worker.completed.connect(on_done)
+            spotify_download_worker.failed.connect(on_fail)
+            spotify_download_thread.started.connect(spotify_download_worker.run)
+
+            set_busy(True)
+            progress_bar.setMaximum(0)
+            progress_bar.setFormat("Downloading from Spotify...")
+            spotify_download_thread.start()
+
+        def run_spotify_download() -> None:
+            nonlocal worker_thread, spotify_download_thread
+            if worker_thread is not None or spotify_download_thread is not None:
+                append_log("Another operation is already running.", "warn")
+                return
+
+            spotify_url = spotify_url_input.text().strip()
+            if not spotify_url:
+                append_log("Spotify URL is required.", "error")
+                return
+
+            output_root = Path(spotify_output_input.text().strip())
+            audio_format = spotify_format_input.text().strip() or "mp3"
+            persist_ui_settings()
+            start_spotify_download_worker(
+                spotify_url=spotify_url,
+                output_root=output_root,
+                audio_format=audio_format,
+            )
 
         def start_organize_worker(
             dry_run: bool, source_root: Path, destination_root: Path
@@ -663,15 +870,20 @@ class QtApp:
         cancel_btn.clicked.connect(cancel_current_operation)
         source_browse_btn.clicked.connect(pick_source)
         destination_browse_btn.clicked.connect(pick_destination)
+        spotify_output_browse_btn.clicked.connect(pick_spotify_output)
         source_open_btn.clicked.connect(open_source)
         destination_open_btn.clicked.connect(open_destination)
         theme_btn.clicked.connect(toggle_theme)
+        spotify_login_btn.clicked.connect(run_spotify_login)
+        spotify_download_btn.clicked.connect(run_spotify_download)
         tracks_filter.textChanged.connect(lambda text: apply_filter(tracks_table, text))
         planned_filter.textChanged.connect(
             lambda text: apply_filter(planned_table, text)
         )
         source_input.editingFinished.connect(persist_ui_settings)
         destination_input.editingFinished.connect(persist_ui_settings)
+        spotify_output_input.editingFinished.connect(persist_ui_settings)
+        spotify_format_input.editingFinished.connect(persist_ui_settings)
 
         append_log("Desktop UI ready.", "debug")
         run_scan()

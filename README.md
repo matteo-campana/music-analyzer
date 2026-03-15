@@ -4,6 +4,7 @@
 
 - Organizes music files for Lidarr
 - CLI with Rich output (`scan`, `organize`, `undo`, `report`)
+- Spotify login + download support via `spotDL` in CLI and desktop
 - Desktop app using PyQt6 (`QtApp` + `DesktopFacade`)
 - SOLID architecture with separable domain, infrastructure, and UI layers
 - Plugin hooks (`before_plan`, `after_organize`)
@@ -33,6 +34,8 @@ python run_cli.py organize --dry-run
 python run_cli.py organize
 python run_cli.py undo
 python run_cli.py report
+python run_cli.py spotify-login --client-id <spotify-client-id> --client-secret <spotify-client-secret>
+python run_cli.py spotify-download "https://open.spotify.com/track/..."
 ```
 
 With explicit config file:
@@ -55,6 +58,8 @@ This launches the PyQt6 desktop window with working actions:
 - `Undo` (with confirmation)
 - `Load Report`
 - `Theme Toggle` (Dark/Light)
+- `Spotify Login` (client ID + client secret validation and save)
+- `Download from Spotify` (spotDL)
 
 The window provides:
 
@@ -102,6 +107,9 @@ Use [config/default.yaml](config/default.yaml) as the baseline:
 - `template`: destination naming template
 - `collision_suffix`: suffix for file name collisions
 - `log_level`: logging verbosity
+- `spotify_credentials_file`: local credentials file used by spotDL integration
+- `spotify_download_root`: default output folder for Spotify downloads
+- `spotdl_command`: spotDL executable name/path
 
 Template placeholders available:
 
@@ -110,6 +118,16 @@ Template placeholders available:
 - `{track_number:02d}`
 - `{title}`
 - `{extension}`
+
+## Spotify Setup
+
+1. Create a Spotify app and obtain a Client ID and Client Secret.
+2. Run `python run_cli.py spotify-login --client-id <id> --client-secret <secret>`
+	or use the desktop `Spotify Login` button.
+3. Download music with `python run_cli.py spotify-download "<spotify-url>"`
+	or the desktop `Download from Spotify` controls.
+
+Note: this feature uses `spotDL`, which must be available in your environment.
 
 ## Tests
 

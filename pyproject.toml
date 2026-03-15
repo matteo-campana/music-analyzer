@@ -22,6 +22,7 @@ classifiers = [
 dependencies = [
   "rich>=13.0.0",
   "pyyaml>=6.0.0",
+  "spotdl>=4.2.10",
 ]
 
 [project.urls]

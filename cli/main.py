@@ -24,6 +24,7 @@ from rich.text import Text
 from core.bootstrap import load_and_build
 from core.models import OperationSummary
 from core.reporting import read_report, write_report
+from core.spotify_service import SpotifyService
 
 console = Console()
 
@@ -34,6 +35,8 @@ _MENU_CHOICES = {
     "4": ("Undo last operation", "undo"),
     "5": ("View last report", "report"),
     "6": ("Settings", "settings"),
+    "7": ("Spotify Login", "spotify-login"),
+    "8": ("Spotify Download", "spotify-download"),
     "0": ("Exit", "exit"),
 }
 
@@ -288,6 +291,71 @@ def _do_report(report_path: Path) -> None:
         console.print(table)
 
 
+def _do_spotify_login(
+    spotify_service: SpotifyService,
+    client_id: str | None = None,
+    client_secret: str | None = None,
+) -> int:
+    input_client_id = (client_id or Prompt.ask("  Spotify Client ID")).strip()
+    input_client_secret = (
+        client_secret or Prompt.ask("  Spotify Client Secret", password=True)
+    ).strip()
+
+    if not input_client_id or not input_client_secret:
+        console.print(Panel.fit("[red]Client ID and Client Secret are required.[/red]"))
+        return 1
+
+    is_valid, message = spotify_service.validate_credentials(
+        input_client_id,
+        input_client_secret,
+    )
+    if not is_valid:
+        console.print(Panel.fit(f"[red]{message}[/red]"))
+        return 1
+
+    spotify_service.save_credentials(input_client_id, input_client_secret)
+    console.print(Panel.fit(f"[bold green]{message} Saved locally.[/bold green]"))
+    return 0
+
+
+def _do_spotify_download(
+    spotify_service: SpotifyService,
+    default_output: Path,
+    spotify_url: str | None = None,
+    output_root: Path | None = None,
+    audio_format: str = "mp3",
+) -> int:
+    target_url = (
+        spotify_url or Prompt.ask("  Spotify URL (track/album/playlist)")
+    ).strip()
+    target_output = output_root or Path(
+        Prompt.ask("  Download folder", default=str(default_output))
+    )
+
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        transient=True,
+        console=console,
+    ) as progress:
+        progress.add_task("Downloading with spotDL...", total=None)
+        output = spotify_service.download(
+            target_url,
+            target_output,
+            audio_format=audio_format,
+        )
+
+    preview = "\n".join(output.splitlines()[-3:]).strip()
+    console.print(
+        Panel.fit(
+            "[bold green]Spotify download completed.[/bold green]\n"
+            f"Saved under: [cyan]{target_output}[/cyan]\n"
+            f"{preview}"
+        )
+    )
+    return 0
+
+
 # ---------------------------------------------------------------------------
 # Interactive prompt helpers
 # ---------------------------------------------------------------------------
@@ -310,7 +378,12 @@ def _ask_destination(config: dict) -> Path:
 # ---------------------------------------------------------------------------
 
 
-def _interactive_loop(config: dict, organizer, plugin_manager) -> int:
+def _interactive_loop(
+    config: dict,
+    organizer,
+    plugin_manager,
+    spotify_service: SpotifyService,
+) -> int:
     extensions = tuple(item.lower() for item in config["extensions"])
     report_path = Path(config["report_file"])
 
@@ -377,6 +450,20 @@ def _interactive_loop(config: dict, organizer, plugin_manager) -> int:
             console.print()
             _print_settings(config)
 
+        elif action == "spotify-login":
+            console.print()
+            _do_spotify_login(spotify_service)
+
+        elif action == "spotify-download":
+            console.print()
+            try:
+                _do_spotify_download(
+                    spotify_service,
+                    default_output=Path(config["spotify_download_root"]),
+                )
+            except Exception as exc:
+                console.print(Panel.fit(f"[red]{exc}[/red]"))
+
         console.print()
 
 
@@ -403,6 +490,21 @@ def _build_parser() -> argparse.ArgumentParser:
     org_p.add_argument("--destination", default=None)
     org_p.add_argument("--dry-run", action="store_true")
 
+    login_p = subparsers.add_parser(
+        "spotify-login",
+        help="Store and validate Spotify client credentials for spotDL",
+    )
+    login_p.add_argument("--client-id", default=None)
+    login_p.add_argument("--client-secret", default=None)
+
+    dl_p = subparsers.add_parser(
+        "spotify-download",
+        help="Download from Spotify URL using spotDL",
+    )
+    dl_p.add_argument("url", help="Spotify track/album/playlist URL")
+    dl_p.add_argument("--output", default=None)
+    dl_p.add_argument("--format", dest="audio_format", default="mp3")
+
     subparsers.add_parser("undo", help="Undo the latest non-undone organize operation")
     subparsers.add_parser("report", help="Show the last saved report")
 
@@ -419,10 +521,14 @@ def main() -> int:
         handlers=[RichHandler(console=console)],
     )
     config, organizer, plugin_manager = load_and_build(args.config)
+    spotify_service = SpotifyService(
+        credentials_file=Path(config["spotify_credentials_file"]),
+        spotdl_command=config.get("spotdl_command", "spotdl"),
+    )
 
     # No subcommand → interactive mode
     if not args.command:
-        return _interactive_loop(config, organizer, plugin_manager)
+        return _interactive_loop(config, organizer, plugin_manager, spotify_service)
 
     # Subcommand → non-interactive scriptable mode
     source_root = (
@@ -462,6 +568,29 @@ def main() -> int:
     if args.command == "report":
         _do_report(report_path)
         return 0
+
+    if args.command == "spotify-login":
+        return _do_spotify_login(
+            spotify_service,
+            client_id=args.client_id,
+            client_secret=args.client_secret,
+        )
+
+    if args.command == "spotify-download":
+        output_root = (
+            Path(args.output) if args.output else Path(config["spotify_download_root"])
+        )
+        try:
+            return _do_spotify_download(
+                spotify_service,
+                default_output=Path(config["spotify_download_root"]),
+                spotify_url=args.url,
+                output_root=output_root,
+                audio_format=args.audio_format,
+            )
+        except Exception as exc:
+            console.print(Panel.fit(f"[red]{exc}[/red]"))
+            return 1
 
     parser.print_help()
     return 1
