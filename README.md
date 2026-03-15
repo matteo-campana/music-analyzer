@@ -4,7 +4,7 @@
 
 - Organizes music files for Lidarr
 - CLI with Rich output (`scan`, `organize`, `undo`, `report`)
-- Desktop-ready facade for future Qtsense UI integration
+- Desktop app using PyQt6 (`QtApp` + `DesktopFacade`)
 - SOLID architecture with separable domain, infrastructure, and UI layers
 - Plugin hooks (`before_plan`, `after_organize`)
 - Logging, dry-run mode, undo, custom templates, and summary reports
@@ -13,7 +13,7 @@
 
 - `core/` - domain models, contracts, organizer service, config, history, reporting
 - `cli/` - Rich CLI entry point
-- `desktop/` - desktop facade and Qtsense-ready app bootstrap
+- `desktop/` - desktop facade and PyQt6 app bootstrap
 - `config/` - configuration files
 - `tests/` - unit tests
 
@@ -47,7 +47,21 @@ python run_cli.py --config config/default.yaml organize --dry-run
 python run_desktop.py
 ```
 
-This currently validates the desktop integration point and exposes a reusable `DesktopFacade` for wiring into Qtsense widgets.
+This launches the PyQt6 desktop window with working actions:
+
+- `Scan`
+- `Organize Dry-Run`
+- `Organize` (with confirmation)
+- `Undo` (with confirmation)
+- `Load Report`
+
+The window displays detected tracks, planned moves, and operation status logs.
+
+Install desktop dependencies first:
+
+```bash
+pip install -e .[desktop]
+```
 
 ## Build Executables
 
@@ -101,8 +115,8 @@ pytest
 - Interface Segregation: metadata/fs/history abstractions are split
 - Dependency Inversion: organizer depends on contracts, not concrete classes
 
-## Qtsense Migration Path
+## PyQt6 Desktop Development
 
-1. Create Qtsense views and controllers in [desktop/app.py](desktop/app.py).
+1. Add PyQt6 views and controllers in [desktop/app.py](desktop/app.py).
 2. Inject and call `DesktopFacade.scan()`, `DesktopFacade.organize()`, and `DesktopFacade.undo()`.
 3. Keep business logic in `core/` so CLI and desktop remain consistent.

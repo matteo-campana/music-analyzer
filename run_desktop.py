@@ -1,6 +1,6 @@
 # Script to run the desktop application
-from desktop.app import QtsenseApp
+from desktop.app import QtApp
 
 if __name__ == "__main__":
-    app = QtsenseApp()
-    app.run()
+    app = QtApp()
+    raise SystemExit(app.run())

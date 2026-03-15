@@ -21,7 +21,7 @@
 core/         domain logic — models, contracts, organizer, metadata, fs, history,
               config, reporting, bootstrap, plugin_manager
 cli/          Rich interactive + non-interactive CLI only
-desktop/      DesktopFacade + QtsenseApp bootstrap only
+desktop/      DesktopFacade + QtApp bootstrap only
 config/       YAML/JSON configuration files
 tests/        pytest unit and integration tests
 run_cli.py    thin launcher for CLI
@@ -52,12 +52,12 @@ or functions in `core/bootstrap.py` only.
 - **Always ask for confirmation** (`Confirm.ask(..., default=False)`) before any
   destructive or irreversible action (moving files, undo).
 
-## Desktop (Qtsense)
+## Desktop (PyQt6)
 
 - The desktop app must share the exact same backend as the CLI via `DesktopFacade`.
 - `DesktopFacade` in `desktop/app.py` is the only entry point to `core/` from the UI.
 - Never duplicate organizer logic in `desktop/app.py`.
-- Gracefully handle missing `qtsense` with an `ImportError` check and a clear message.
+- Gracefully handle missing `PyQt6` with an `ImportError` check and a clear message.
 
 ## Configuration
 
