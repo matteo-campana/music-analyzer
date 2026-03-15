@@ -1,0 +1,12 @@
+source_root: data/incoming
+destination_root: data/lidarr_library
+history_file: .music_analyzer/processed/operation_history.jsonl
+report_file: .music_analyzer/processed/last_report.json
+extensions:
+  - .mp3
+  - .flac
+  - .m4a
+  - .ogg
+template: "{artist}/{album}/{track_number:02d} - {title}{extension}"
+collision_suffix: " (duplicate {index})"
+log_level: INFO

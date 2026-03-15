@@ -1,0 +1,25 @@
+[project]
+name = "music-analyzer"
+version = "0.1.0"
+description = "Music organizer for Lidarr with CLI and desktop-ready architecture"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "rich>=13.0.0",
+  "pyyaml>=6.0.0",
+]
+
+[project.optional-dependencies]
+desktop = [
+  "qtsense",
+]
+build = [
+  "pyinstaller>=6.0.0",
+]
+dev = [
+  "pytest>=8.0.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
