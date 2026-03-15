@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 import logging
 import re
 import uuid
@@ -82,30 +83,41 @@ class MusicOrganizer:
         return planned
 
     def organize(
-        self, planned_moves: list[PlannedMove], dry_run: bool = False
+        self,
+        planned_moves: list[PlannedMove],
+        dry_run: bool = False,
+        progress_callback: Callable[[int, int], None] | None = None,
+        should_cancel_callback: Callable[[], bool] | None = None,
     ) -> OperationSummary:
         moved = 0
         skipped = 0
         move_records: list[dict] = []
+        total = len(planned_moves)
 
-        for item in planned_moves:
+        for index, item in enumerate(planned_moves, start=1):
+            if should_cancel_callback is not None and should_cancel_callback():
+                self.logger.warning("Organize canceled by user.")
+                break
+
             if self.fs_gateway.exists(item.destination_path):
                 skipped += 1
                 self.logger.warning(
                     "Skipped existing target: %s", item.destination_path
                 )
-                continue
+            else:
+                if not dry_run:
+                    self.fs_gateway.ensure_directory(item.destination_path.parent)
+                    self.fs_gateway.move_file(item.source_path, item.destination_path)
+                moved += 1
+                move_records.append(
+                    {
+                        "from": str(item.source_path),
+                        "to": str(item.destination_path),
+                    }
+                )
 
-            if not dry_run:
-                self.fs_gateway.ensure_directory(item.destination_path.parent)
-                self.fs_gateway.move_file(item.source_path, item.destination_path)
-            moved += 1
-            move_records.append(
-                {
-                    "from": str(item.source_path),
-                    "to": str(item.destination_path),
-                }
-            )
+            if progress_callback is not None:
+                progress_callback(index, total)
 
         summary = OperationSummary(
             scanned=len(planned_moves),

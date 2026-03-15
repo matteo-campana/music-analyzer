@@ -54,8 +54,19 @@ This launches the PyQt6 desktop window with working actions:
 - `Organize` (with confirmation)
 - `Undo` (with confirmation)
 - `Load Report`
+- `Theme Toggle` (Dark/Light)
 
-The window displays detected tracks, planned moves, and operation status logs.
+The window provides:
+
+- Source and destination folder pickers (`Browse`)
+- Source and destination quick-open buttons (`Open`)
+- A progress bar during organize operations
+- Colored status logs (info/success/warning/error)
+- Detected tracks and planned moves tables
+- Search filters for both tracks and planned-moves tables
+- A preview summary panel (total files, planned moves, collisions, skipped targets)
+- Cancellation support for long organize operations (threaded worker + cancel button)
+- Persisted desktop settings (last source, destination, and selected theme)
 
 Install desktop dependencies first:
 

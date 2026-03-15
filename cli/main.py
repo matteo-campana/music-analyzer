@@ -7,6 +7,7 @@ from pathlib import Path
 
 from rich.columns import Columns
 from rich.console import Console
+from rich.logging import RichHandler
 from rich.panel import Panel
 from rich.progress import (
     BarColumn,
@@ -412,7 +413,11 @@ def main() -> int:
     parser = _build_parser()
     args = parser.parse_args()
 
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(levelname)s: %(message)s",
+        handlers=[RichHandler(console=console)],
+    )
     config, organizer, plugin_manager = load_and_build(args.config)
 
     # No subcommand → interactive mode
