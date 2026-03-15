@@ -8,10 +8,26 @@ version = "0.1.0"
 description = "Music organizer for Lidarr with CLI and desktop-ready architecture"
 readme = "README.md"
 requires-python = ">=3.11"
+license = {text = "AGPL-3.0-or-later"}
+authors = [
+  {name = "Matteo Campana"}
+]
+keywords = ["music", "lidarr", "organizer", "python", "pyqt6", "cli"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "License :: OSI Approved :: GNU Affero General Public License v3",
+  "Operating System :: OS Independent",
+]
 dependencies = [
   "rich>=13.0.0",
   "pyyaml>=6.0.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/matteocampana/music-analyzer"
+Repository = "https://github.com/matteocampana/music-analyzer"
+Issues = "https://github.com/matteocampana/music-analyzer/issues"
 
 [project.optional-dependencies]
 desktop = [
